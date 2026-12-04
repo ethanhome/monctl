@@ -58,18 +58,11 @@ func releaseSignalKeys() error {
 	return nil
 }
 
-// monctlSignalKeyPressed runs on the main thread and must not block it. When
-// a switch is still in progress only the newest press is kept.
+// monctlSignalKeyPressed runs on the main thread and must not block it.
 //
 //export monctlSignalKeyPressed
 func monctlSignalKeyPressed(slot C.int) {
-	p := presses.Load()
-	if p == nil {
-		return
+	if p := presses.Load(); p != nil {
+		sendNewest(*p, int(slot))
 	}
-	select {
-	case <-*p:
-	default:
-	}
-	*p <- int(slot) // never blocks: this thread is the only sender
 }

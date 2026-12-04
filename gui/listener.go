@@ -25,6 +25,18 @@ var (
 	errSignalsUnsupported = errors.New("keyboard signals are not supported on this platform")
 )
 
+// sendNewest hands a key press to the goroutine that switches, without
+// blocking the thread the system delivers keys on. While a switch is still in
+// progress only the newest press is kept. presses must have a buffer of one
+// and no other sender.
+func sendNewest(presses chan int, slot int) {
+	select {
+	case <-presses:
+	default:
+	}
+	presses <- slot
+}
+
 // ListenView is the listening problem shown in the settings dialog. It is
 // empty while there is none, which includes having no slot configured.
 type ListenView struct {
