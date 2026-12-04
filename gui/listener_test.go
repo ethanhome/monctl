@@ -99,10 +99,10 @@ func TestSignalAfterFailedWriteStillWorks(t *testing.T) {
 	if got := a.st.RecentInputs("Test Panel"); len(got) != 0 {
 		t.Errorf("failed switch must not be recorded: %v", got)
 	}
-	f.setErr = nil
-	if len(f.writes) != 0 {
-		t.Errorf("failed switch was retried: %v", f.writes)
+	if f.attempts != len(f.infos) {
+		t.Errorf("%d write attempts for %d monitors, want one each", f.attempts, len(f.infos))
 	}
+	f.setErr = nil
 	sig.onSlot(3)
 	if got := f.writes[monitor.VCPInput]; got != 0x0F {
 		t.Errorf("wrote 0x%02X, want 0x0F", got)
@@ -158,9 +158,15 @@ func TestStopListeningIgnoresLaterSignals(t *testing.T) {
 	if len(f.writes) != 0 {
 		t.Errorf("wrote %v after stopping", f.writes)
 	}
-	// Listening can be started again, as after a failed relaunch.
+	// Listening can be started again, as after a failed relaunch. That must
+	// not revive a press from before the stop.
+	late := sig.onSlot
 	if err := a.startListening(); err != nil {
 		t.Fatal(err)
+	}
+	late(3)
+	if len(f.writes) != 0 {
+		t.Errorf("stale press wrote %v after a restart", f.writes)
 	}
 	sig.onSlot(1)
 	if got := f.writes[monitor.VCPInput]; got != 0x12 {

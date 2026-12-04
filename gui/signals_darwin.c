@@ -43,6 +43,7 @@ static OSStatus releaseKeys(void) {
     return first;
 }
 
+// Stops at the first failure, leaving the keys claimed so far to releaseKeys.
 static OSStatus claimKeys(void) {
     const EventTypeSpec pressed = {kEventClassKeyboard, kEventHotKeyPressed};
     OSStatus err = InstallEventHandler(GetEventDispatcherTarget(), onHotKey, 1, &pressed, NULL, &handler);
@@ -53,7 +54,6 @@ static OSStatus claimKeys(void) {
         err = RegisterEventHotKey(keyCodes[i], 0, id, GetEventDispatcherTarget(),
                                   kEventHotKeyExclusive, &keys[i]);
     }
-    if (err != noErr) releaseKeys();
     return err;
 }
 

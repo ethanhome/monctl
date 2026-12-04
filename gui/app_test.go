@@ -19,6 +19,8 @@ type fakeCtrl struct {
 	reads  map[byte]int
 	getErr error
 	setErr error
+	// attempts counts SetVCP calls, failed ones included.
+	attempts int
 }
 
 func newFake() *fakeCtrl {
@@ -44,6 +46,7 @@ func (f *fakeCtrl) GetVCP(_ monitor.Info, code byte) (int, int, error) {
 	return f.cur[code], f.max[code], nil
 }
 func (f *fakeCtrl) SetVCP(_ monitor.Info, code, v byte) error {
+	f.attempts++
 	if f.setErr != nil {
 		return f.setErr
 	}

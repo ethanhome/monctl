@@ -29,11 +29,11 @@ func (carbonSignals) Start(onSlot func(int)) (func() error, error) {
 		return nil, errors.New("signal keys are already claimed by this process")
 	}
 	if code := C.monctlClaimSignalKeys(); code != 0 {
-		presses.Store(nil)
+		err := fmt.Errorf("register signal keys F16-F18: OSStatus %d", int(code))
 		if code == eventHotKeyExistsErr {
-			return nil, errors.New("signal keys F16-F18 may be in use by another program")
+			err = errors.New("signal keys F16-F18 may be in use by another program")
 		}
-		return nil, fmt.Errorf("register signal keys F16-F18: OSStatus %d", int(code))
+		return nil, errors.Join(err, releaseSignalKeys())
 	}
 	go func() {
 		for slot := range ch {
@@ -41,15 +41,21 @@ func (carbonSignals) Start(onSlot func(int)) (func() error, error) {
 		}
 	}()
 	return func() error {
-		// Once this returns, the main thread no longer sends on ch.
-		code := C.monctlReleaseSignalKeys()
-		presses.Store(nil)
+		err := releaseSignalKeys()
 		close(ch)
-		if code != 0 {
-			return fmt.Errorf("release signal keys F16-F18: OSStatus %d", int(code))
-		}
-		return nil
+		return err
 	}, nil
+}
+
+// releaseSignalKeys gives back all claimed keys. Once it returns, the main
+// thread no longer sends presses.
+func releaseSignalKeys() error {
+	code := C.monctlReleaseSignalKeys()
+	presses.Store(nil)
+	if code != 0 {
+		return fmt.Errorf("release signal keys F16-F18: OSStatus %d", int(code))
+	}
+	return nil
 }
 
 // monctlSignalKeyPressed runs on the main thread and must not block it. When

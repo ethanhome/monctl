@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/bacnh85/monctl/internal/service"
@@ -42,12 +41,10 @@ type App struct {
 	update *updateController
 
 	// signals delivers the keyboard's signal keys. stopSignals is non-nil
-	// while listening; listenMu guards it. listening is the same fact for
-	// signal handlers, which must not wait for listenMu.
+	// while listening; listenMu guards it.
 	signals     signalSource
 	listenMu    sync.Mutex
 	stopSignals func() error
-	listening   atomic.Bool
 }
 
 // NewApp creates the app.
@@ -80,7 +77,7 @@ func (a *App) startup(ctx context.Context) {
 	if st, err := a.settingsStore(); err == nil {
 		a.update.setStore(st)
 	} else {
-		wruntime.LogError(ctx, "settings: "+err.Error())
+		a.logError("settings: %v", err)
 	}
 	a.update.setEmit(func(v UpdateView) { wruntime.EventsEmit(ctx, "update:state", v) })
 	a.update.setRestart(a.relaunch)
@@ -209,9 +206,13 @@ func (a *App) SetInput(idx int, input string) error {
 	// Remember the target so the list can put recently used sources first.
 	// Recording is best-effort: the switch itself already succeeded.
 	if st, serr := a.settingsStore(); serr == nil {
-		_ = st.RecordInputSwitch(settings.MonitorID(m.Description), inputKey(input))
+		recordSwitch(st, m, input)
 	}
 	return nil
+}
+
+func recordSwitch(st *settings.Store, m monitor.Info, input string) {
+	_ = st.RecordInputSwitch(settings.MonitorID(m.Description), inputKey(input))
 }
 
 // inputKey normalises a set-input value ("hdmi2", "0x12") to the key the UI

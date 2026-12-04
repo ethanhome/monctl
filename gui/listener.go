@@ -3,9 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/bacnh85/monctl/internal/service"
-	"github.com/bacnh85/monctl/internal/settings"
 	"github.com/bacnh85/monctl/monitor"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -37,13 +37,23 @@ func (a *App) startListening() error {
 	if len(st.Snapshot().SlotInputs) == 0 {
 		return nil
 	}
-	a.listening.Store(true)
-	stop, err := a.signals.Start(a.onSignal)
+	// stopped belongs to this start only, so restarting cannot revive a press
+	// that was still waiting when listening stopped.
+	var stopped atomic.Bool
+	release, err := a.signals.Start(func(slot int) {
+		// A failed switch is only logged: retrying later could move the
+		// screen when nobody expects it.
+		if err := a.switchToSlot(slot, &stopped); err != nil {
+			a.logError("switch to slot %d: %v", slot, err)
+		}
+	})
 	if err != nil {
-		a.listening.Store(false)
 		return err
 	}
-	a.stopSignals = stop
+	a.stopSignals = func() error {
+		stopped.Store(true)
+		return release()
+	}
 	return nil
 }
 
@@ -55,23 +65,14 @@ func (a *App) stopListening() error {
 	if a.stopSignals == nil {
 		return nil
 	}
-	a.listening.Store(false)
 	stop := a.stopSignals
 	a.stopSignals = nil
 	return stop()
 }
 
-// onSignal handles one signal key press. A failed switch is only logged:
-// retrying later could move the screen when nobody expects it.
-func (a *App) onSignal(slot int) {
-	if err := a.switchToSlot(slot); err != nil {
-		a.logError("switch to slot %d: %v", slot, err)
-	}
-}
-
 // switchToSlot writes the input source mapped to slot to every monitor. The
 // current input is not read first; that would only delay the switch.
-func (a *App) switchToSlot(slot int) error {
+func (a *App) switchToSlot(slot int, stopped *atomic.Bool) error {
 	st, err := a.settingsStore()
 	if err != nil {
 		return err
@@ -84,20 +85,20 @@ func (a *App) switchToSlot(slot int) error {
 	if err != nil {
 		return err
 	}
-	switched, err := a.writeAll(ctl, input)
+	switched, err := a.writeAll(ctl, input, stopped)
 	for _, m := range switched {
 		// Best-effort, as in SetInput: the switch itself already succeeded.
-		_ = st.RecordInputSwitch(settings.MonitorID(m.Description), inputKey(input))
+		recordSwitch(st, m, input)
 	}
 	return err
 }
 
 // writeAll writes val to every monitor and returns those that accepted it.
 // One failing monitor does not keep the others from switching.
-func (a *App) writeAll(ctl service.Control, val string) ([]monitor.Info, error) {
+func (a *App) writeAll(ctl service.Control, val string, stopped *atomic.Bool) ([]monitor.Info, error) {
 	a.ddcMu.Lock()
 	defer a.ddcMu.Unlock()
-	if !a.listening.Load() {
+	if stopped.Load() {
 		return nil, nil // stopped while waiting for the bus
 	}
 	targets, err := a.svc.Targets(0)
