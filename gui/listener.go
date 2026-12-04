@@ -68,14 +68,14 @@ func (a *App) SetSlotInput(slot int, input string) (ListenView, error) {
 	if err := st.SetSlotInput(slot, input); err != nil {
 		return ListenView{}, err
 	}
-	return listenView(a.updateListening()), nil
+	return listenView(a.syncListening()), nil
 }
 
-// updateListening brings listening in line with the saved slots: the signal
+// syncListening brings listening in line with the saved slots: the signal
 // keys are claimed while at least one slot is configured and otherwise stay
 // free for other programs. No monitor is needed yet: the panel may be showing
 // another computer, so it is looked up when a signal arrives.
-func (a *App) updateListening() (err error) {
+func (a *App) syncListening() (err error) {
 	a.listenMu.Lock()
 	defer a.listenMu.Unlock()
 	defer func() {
@@ -122,10 +122,10 @@ func (a *App) stopListening() error {
 	return a.releaseSignals()
 }
 
-// announceListening brings listening up to date when the UI did not ask for it
+// syncListeningAndNotify brings listening up to date when the UI did not ask for it
 // and tells the UI the outcome.
-func (a *App) announceListening() {
-	v := listenView(a.updateListening())
+func (a *App) syncListeningAndNotify() {
+	v := listenView(a.syncListening())
 	if a.ctx != nil {
 		wruntime.EventsEmit(a.ctx, "listen:state", v)
 	}

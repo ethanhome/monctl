@@ -59,6 +59,8 @@ function el(tag, className, text) {
 let toastTimer = 0;
 function toast(msg) {
     const t = $('#toast');
+    // A modal dialog covers everything outside it, so show the toast inside.
+    ($('dialog[open]') || document.body).append(t);
     t.textContent = msg;
     t.hidden = false;
     t.style.opacity = '1';
@@ -67,6 +69,13 @@ function toast(msg) {
         t.style.opacity = '0';
         setTimeout(() => { t.hidden = true; }, 200);
     }, 3200);
+}
+
+// removeDialog drops a closed dialog but keeps a toast that is shown in it.
+function removeDialog(dlg) {
+    const t = dlg.querySelector('#toast');
+    if (t) document.body.append(t);
+    dlg.remove();
 }
 
 async function refresh() {
@@ -349,7 +358,7 @@ function confirmDialog({ title, desc, okLabel = '确定', checkboxLabel = '' }) 
             dlg.close();
         };
         dlg.addEventListener('close', () => {
-            dlg.remove();
+            removeDialog(dlg);
             resolve(result);
         });
         document.body.append(dlg);
@@ -566,10 +575,10 @@ function slotsView(settings) {
     if (!settings) {
         // Offering choices here would show "不切换" for slots that are set.
         box.append(el('p', 'warn', '无法读取已保存的设置'));
-        return box;
+    } else {
+        box.append(el('p', 'slots-desc', '键盘切到某个槽位时，显示器切到对应的输入源'));
+        for (const slot of SLOTS) box.append(slotRow(settings, slot));
     }
-    box.append(el('p', 'slots-desc', '键盘切到某个槽位时，显示器切到对应的输入源'));
-    for (const slot of SLOTS) box.append(slotRow(settings, slot));
     const problem = el('p', 'warn', state.listenProblem);
     problem.id = 'listen-problem';
     problem.setAttribute('role', 'status');
@@ -657,7 +666,7 @@ async function settingsDialog() {
     dlg.append(actions);
 
     done.onclick = () => dlg.close();
-    dlg.addEventListener('close', () => dlg.remove());
+    dlg.addEventListener('close', () => removeDialog(dlg));
     document.body.append(dlg);
     dlg.showModal();
     cb.focus();

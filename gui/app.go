@@ -41,8 +41,8 @@ type App struct {
 	update *updateController
 
 	// signals delivers the keyboard's signal keys. stopSignals is non-nil
-	// while listening, and listenErr is why the last attempt to start or stop
-	// failed; listenMu guards both.
+	// while listening, and listenErr is the outcome of the last syncListening;
+	// listenMu guards both.
 	signals     signalSource
 	listenMu    sync.Mutex
 	stopSignals func() error
@@ -65,7 +65,7 @@ func newApp(svc *service.Service) *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	// The keys are released by the system when the process exits.
-	a.announceListening()
+	a.syncListeningAndNotify()
 	if a.update == nil {
 		return
 	}
@@ -359,7 +359,7 @@ func (a *App) relaunch() (err error) {
 	}
 	defer func() {
 		if err != nil {
-			a.announceListening()
+			a.syncListeningAndNotify()
 		}
 	}()
 	exe, err := os.Executable()

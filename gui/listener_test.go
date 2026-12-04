@@ -42,7 +42,7 @@ func newListeningApp(t *testing.T, f *fakeCtrl, slots map[int]string) (*App, *fa
 	}
 	sig := &fakeSignals{}
 	a.signals = sig
-	if err := a.updateListening(); err != nil {
+	if err := a.syncListening(); err != nil {
 		t.Fatal(err)
 	}
 	return a, sig
@@ -138,7 +138,7 @@ func TestListeningFailureKeepsManualControls(t *testing.T) {
 	}
 	taken := errors.New("signal key taken")
 	a.signals = &fakeSignals{startErr: taken}
-	if err := a.updateListening(); !errors.Is(err, taken) {
+	if err := a.syncListening(); !errors.Is(err, taken) {
 		t.Errorf("got %v, want the reason", err)
 	}
 	if err := a.SetInput(0, "dp1"); err != nil {
@@ -166,7 +166,7 @@ func TestStopListeningIgnoresLaterSignals(t *testing.T) {
 	// Listening can be started again, as after a failed relaunch. That must
 	// not revive a press from before the stop.
 	late := sig.onSlot
-	if err := a.updateListening(); err != nil {
+	if err := a.syncListening(); err != nil {
 		t.Fatal(err)
 	}
 	late(3)
