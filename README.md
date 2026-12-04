@@ -55,7 +55,8 @@ to relaunch into the new version.
 The footer shows the installed version and has three buttons: **检查更新
 (Check for updates)**, which bypasses the daily limit, **更新 (Update)**,
 which is greyed out and disabled when there is nothing to install, and
-**设置 (Settings)**, where the startup check can be turned off or on.
+**设置 (Settings)**, where the startup check can be turned off or on and
+[keyboard switching](#switching-with-the-keyboard) is set up.
 
 Updates never request sudo/UAC and never touch a location they cannot write.
 When the running copy is in such a place, clicking the update button stops
@@ -152,6 +153,67 @@ one's input. To come back, use that other computer (or the monitor's own
 buttons) — once the panel shows another input, this computer cannot
 control it any more. There is no automatic switch-back.
 
+### Switching with the keyboard
+
+With a keyboard that runs the
+[ESP32-S3 USB-to-BLE firmware](https://github.com/ethanhome/ESP32S3-USB-Keyboard-To-BLE),
+pressing Scroll Lock + 1, 2 or 3 moves the keyboard and the monitor to another
+computer in one step. Just before the keyboard leaves, the firmware sends the
+current computer a signal key (F16, F17 or F18 for slot 1, 2 or 3). monctl
+receives it and switches the monitor. You never press the signal keys
+yourself.
+
+First prepare the keyboard and the monitor, once:
+
+- Flash a firmware build that sends signal keys and pair each computer with its
+  own slot, as described in the firmware's README.
+- Enable **DDC/CI** in the monitor's on-screen menu.
+
+Then, on **every** computer, with the same choices on each:
+
+1. Install the monctl desktop app, v0.7.0 or later, and open it.
+2. Click **设置 (Settings)**. Under **键盘切换 (Keyboard switching)**, choose
+   for each slot (**槽位**) the monitor input its computer is plugged into, or
+   **不切换 (Don't switch)** for a slot that should leave the monitor alone.
+
+For example, with three computers:
+
+| Press | Computer | Input chosen for the slot |
+|---|---|---|
+| Scroll Lock + 1 | Windows 10 PC | HDMI2 |
+| Scroll Lock + 2 | Mac mini | HDMI1 |
+| Scroll Lock + 3 | Windows 11 PC | DP1 |
+
+Choices apply immediately and are kept across restarts. They apply to every
+monitor monctl detects. Switching this way never asks for confirmation.
+macOS does not need the Accessibility permission for this.
+
+**Keep the app open.** It listens only while it is running; minimised or in the
+background is fine. Closing the window quits the app and stops listening. It
+does not start at login, and the CLI does not listen.
+
+Known limits:
+
+- The computer you are *leaving* does the switching. The keyboard must be
+  connected to the computer on screen, and that computer must be awake,
+  unlocked and running the configured app. The computer you switch *to* may be
+  locked, and does not need the app open.
+- If the app is not running on the computer you leave, only the keyboard
+  moves. Press the number of the computer still on screen to bring the
+  keyboard back.
+- After switching to a locked computer, unlock it before switching away again;
+  otherwise the monitor will most likely stay where it is.
+- A sleeping computer may leave the screen black, and the keyboard may not be
+  able to wake it. Use that computer's power button, or the monitor's own
+  buttons to switch back.
+- A failed switch is not retried, and the keyboard and monitor are not brought
+  back in step automatically. Switching the monitor inside monctl does not move
+  the keyboard.
+- The signal keys and the three slots are fixed. While at least one slot is
+  configured, other programs cannot use F16-F18. If monctl cannot claim them
+  because another program holds one, the settings dialog shows the reason:
+  close that program and restart monctl. Switching by mouse keeps working.
+
 ## CLI
 
     monctl scan                        # list monitors (EDID model) + input/power
@@ -211,11 +273,14 @@ macOS) Xcode CLT. Only Windows amd64 and macOS arm64 are release targets.
     internal/service/  Shared business layer: control lookup, value parsing,
                        VCP max scaling, per-monitor get/set (+ tests)
     internal/settings/ GUI preferences: input labels, skip-switch-confirm,
-                       update-check preference and last check time
+                       keyboard slot inputs, update-check preference and last
+                       check time
     internal/update/   Release check, SHA256 verify, safe zip unpack, in-place
                        binary/bundle installers (+ tests)
     gui/               Wails app (separate module), vanilla JS frontend;
-                       update.go = GUI update state machine and events
+                       update.go = GUI update state machine and events;
+                       listener.go = switches input on keyboard signals;
+                       signals_*.go = signal keys F16-F18 as system hot keys
     monitor/           Controller seam; windows.go = dxva2/user32 syscalls;
                        darwin.go = IOAVService DDC (Apple Silicon, cgo);
                        vcp.go = VCP codes + input map (+ tests)
