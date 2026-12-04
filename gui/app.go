@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bacnh85/monctl/internal/service"
@@ -39,6 +40,14 @@ type App struct {
 	st *settings.Store
 
 	update *updateController
+
+	// signals delivers the keyboard's signal keys. stopSignals is non-nil
+	// while listening; listenMu guards it. listening is the same fact for
+	// signal handlers, which must not wait for listenMu.
+	signals     signalSource
+	listenMu    sync.Mutex
+	stopSignals func() error
+	listening   atomic.Bool
 }
 
 // NewApp creates the app.
@@ -46,8 +55,9 @@ func NewApp() *App { return newApp(service.New()) }
 
 func newApp(svc *service.Service) *App {
 	return &App{
-		svc: svc,
-		seq: map[string]uint64{},
+		svc:     svc,
+		seq:     map[string]uint64{},
+		signals: newSignalSource(),
 		update: newUpdateController(version, update.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH},
 			&update.GitHubSource{}, &update.HTTPFetcher{}, nil),
 	}
@@ -55,6 +65,10 @@ func newApp(svc *service.Service) *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	// The keys are released by the system when the process exits.
+	if err := a.startListening(); err != nil {
+		a.logError("listen for keyboard signals: %v", err)
+	}
 	if a.update == nil {
 		return
 	}
@@ -333,10 +347,23 @@ func (a *App) RestartApp() error {
 // relaunch starts the installed version and quits this process. On macOS the
 // bundle is opened through LaunchServices so the new instance is registered
 // normally; on Windows the executable is started directly.
-func (a *App) relaunch() error {
+func (a *App) relaunch() (err error) {
 	if a.ctx == nil {
 		return errors.New("app is not ready")
 	}
+	// The new instance claims the signal keys while this one is still
+	// quitting, so release them first and take them back if it never starts.
+	if err := a.stopListening(); err != nil {
+		a.logError("release keyboard signals: %v", err)
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if lerr := a.startListening(); lerr != nil {
+			a.logError("listen for keyboard signals: %v", lerr)
+		}
+	}()
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("locate executable: %w", err)

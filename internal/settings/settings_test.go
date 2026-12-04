@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -317,5 +318,68 @@ func TestMissingUpdateFieldsStayDefault(t *testing.T) {
 	}
 	if got := st.LastUpdateCheck(); !got.IsZero() {
 		t.Errorf("missing lastUpdateCheck = %v, want zero", got)
+	}
+}
+
+func TestSlotInputsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	st := open(t, dir)
+	for slot, input := range map[int]string{1: "hdmi2", 2: "hdmi1", 3: "dp1"} {
+		if err := st.SetSlotInput(slot, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An empty input turns switching off for that slot.
+	if err := st.SetSlotInput(2, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Unrelated writes must carry the mapping along.
+	if err := st.SetLabel("m", "dp1", "win11"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{1: "hdmi2", 3: "dp1"}
+	if got := open(t, dir).Snapshot().SlotInputs; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestSetSlotInputRejectsUnknownSlot(t *testing.T) {
+	st := open(t, t.TempDir())
+	for _, slot := range []int{0, 4} {
+		if err := st.SetSlotInput(slot, "dp1"); err == nil {
+			t.Errorf("slot %d: want error", slot)
+		}
+	}
+}
+
+func TestFileWithoutSlotInputsKeepsOtherSettings(t *testing.T) {
+	dir := t.TempDir()
+	const old = `{"skipSwitchConfirm":true,"monitors":{"m":{"labels":{"dp1":"win11"},"recent":["hdmi2","dp1"]}}}`
+	if err := os.WriteFile(filepath.Join(dir, fileName), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := open(t, dir)
+	if got := st.Snapshot().SlotInputs; len(got) != 0 {
+		t.Errorf("old file must mean no slot configured, got %v", got)
+	}
+	if err := st.SetSlotInput(1, "hdmi2"); err != nil {
+		t.Fatal(err)
+	}
+	re := open(t, dir)
+	if !re.SkipSwitchConfirm() || re.Label("m", "dp1") != "win11" ||
+		!slices.Equal(re.RecentInputs("m"), []string{"hdmi2", "dp1"}) {
+		t.Errorf("old settings lost: %+v", re.Snapshot())
+	}
+}
+
+func TestHandEditedSlotInputsDropMeaninglessEntries(t *testing.T) {
+	dir := t.TempDir()
+	const doc = `{"slotInputs":{"0":"dp1","1":"hdmi2","2":"","4":"dp1"}}`
+	if err := os.WriteFile(filepath.Join(dir, fileName), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{1: "hdmi2"}
+	if got := open(t, dir).Snapshot().SlotInputs; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

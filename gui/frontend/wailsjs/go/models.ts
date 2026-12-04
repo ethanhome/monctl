@@ -126,6 +126,7 @@ export namespace settings {
 	    disableUpdateCheck?: boolean;
 	    lastUpdateCheck?: string;
 	    monitors?: Record<string, Monitor>;
+	    slotInputs?: Record<number, string>;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -137,6 +138,7 @@ export namespace settings {
 	        this.disableUpdateCheck = source["disableUpdateCheck"];
 	        this.lastUpdateCheck = source["lastUpdateCheck"];
 	        this.monitors = this.convertValues(source["monitors"], Monitor, true);
+	        this.slotInputs = source["slotInputs"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

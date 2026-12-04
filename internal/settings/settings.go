@@ -1,6 +1,7 @@
 // Package settings persists GUI-only preferences: per-monitor input-source
 // labels, recent switch order, whether the input-switch confirmation prompt
-// is skipped, and the update-check preference with its last check time.
+// is skipped, the keyboard-slot to input-source mapping, and the update-check
+// preference with its last check time.
 //
 // It is deliberately separate from the removed hotkey config.json. The
 // current input source is always read from the monitor itself; only the
@@ -10,6 +11,8 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +28,16 @@ type Settings struct {
 	DisableUpdateCheck bool               `json:"disableUpdateCheck,omitempty"`
 	LastUpdateCheck    string             `json:"lastUpdateCheck,omitempty"` // RFC3339
 	Monitors           map[string]Monitor `json:"monitors,omitempty"`
+	// SlotInputs maps a keyboard slot (1..SlotCount) to the input source its
+	// computer is on. A slot without an entry never switches the monitor.
+	SlotInputs map[int]string `json:"slotInputs,omitempty"`
 }
+
+// SlotCount is the number of keyboard slots. It is fixed by the keyboard
+// firmware, so both sides have to change together.
+const SlotCount = 3
+
+func validSlot(slot int) bool { return slot >= 1 && slot <= SlotCount }
 
 // Monitor holds per-monitor display preferences.
 type Monitor struct {
@@ -82,6 +94,10 @@ func Open(path string) (*Store, error) {
 	if s.Monitors == nil {
 		s.Monitors = map[string]Monitor{}
 	}
+	// The mapping may be hand-edited; keep only entries that mean something.
+	maps.DeleteFunc(s.SlotInputs, func(slot int, input string) bool {
+		return !validSlot(slot) || input == ""
+	})
 	st.s = s
 	return st, nil
 }
@@ -172,6 +188,24 @@ func (st *Store) SetSkipSwitchConfirm(skip bool) error {
 	return st.update(func(s *Settings) { s.SkipSwitchConfirm = skip })
 }
 
+// SetSlotInput maps a keyboard slot to an input source; an empty input
+// removes the mapping.
+func (st *Store) SetSlotInput(slot int, input string) error {
+	if !validSlot(slot) {
+		return fmt.Errorf("settings: slot %d out of range 1-%d", slot, SlotCount)
+	}
+	return st.update(func(s *Settings) {
+		if input == "" {
+			delete(s.SlotInputs, slot)
+			return
+		}
+		if s.SlotInputs == nil {
+			s.SlotInputs = map[int]string{}
+		}
+		s.SlotInputs[slot] = input
+	})
+}
+
 // DisableUpdateCheck reports whether the startup update check is off.
 func (st *Store) DisableUpdateCheck() bool {
 	st.mu.Lock()
@@ -260,6 +294,7 @@ func (s Settings) clone() Settings {
 		DisableUpdateCheck: s.DisableUpdateCheck,
 		LastUpdateCheck:    s.LastUpdateCheck,
 		Monitors:           make(map[string]Monitor, len(s.Monitors)),
+		SlotInputs:         maps.Clone(s.SlotInputs),
 	}
 	for id, m := range s.Monitors {
 		labels := make(map[string]string, len(m.Labels))
