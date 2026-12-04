@@ -11,6 +11,8 @@ import {
     GetUpdateState,
     CheckForUpdates,
     SetAutoCheckUpdates,
+    SetSlotInput,
+    GetListenState,
     StartUpdate,
     RestartApp,
     OpenDownloadPage,
@@ -30,6 +32,9 @@ const INPUTS = [
     { name: 'usb-c', label: 'USB-C' },
 ];
 
+// Keyboard slots; fixed by the keyboard firmware (settings.SlotCount).
+const SLOTS = [1, 2, 3];
+
 const state = {
     monitors: [],
     error: '',
@@ -38,6 +43,7 @@ const state = {
     skipSwitchConfirm: false,
     switching: false,
     autoCheck: true,
+    listenProblem: '', // why keyboard signals are not handled, '' when fine
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -516,17 +522,106 @@ async function checkUpdates() {
     }
 }
 
+function listenProblemText(view) {
+    switch (view?.reason) {
+    case undefined:
+    case '':
+        return '';
+    case 'taken':
+        return '键盘切换未生效：信号键 F16–F18 可能已被其他程序占用。关闭该程序后请重启 monctl';
+    case 'unsupported':
+        return '键盘切换未生效：当前系统暂不支持';
+    default:
+        return `键盘切换监听出错：${view.error}`;
+    }
+}
+
+// showListenState updates the settings dialog if it is open and toasts each
+// new problem once.
+function showListenState(view) {
+    const text = listenProblemText(view);
+    const isNew = text && text !== state.listenProblem;
+    state.listenProblem = text;
+    const line = $('#listen-problem');
+    if (line) line.textContent = text;
+    if (isNew) toast(text);
+}
+
+// savedLabel finds the user's name for an input. The slot mapping applies to
+// every monitor, so the first detected monitor that has a name for it wins.
+// With none detected, names saved for any monitor still help.
+function savedLabel(settings, input) {
+    const saved = settings.monitors || {};
+    const ids = state.monitors.length ? state.monitors.map((m) => m.id) : Object.keys(saved);
+    for (const id of ids) {
+        const label = saved[id]?.labels?.[input];
+        if (label) return label;
+    }
+    return '';
+}
+
+function slotsView(settings) {
+    const box = el('div', 'slots');
+    box.append(el('p', 'slots-title', '键盘切换'));
+    if (!settings) {
+        // Offering choices here would show "不切换" for slots that are set.
+        box.append(el('p', 'warn', '无法读取已保存的设置'));
+        return box;
+    }
+    box.append(el('p', 'slots-desc', '键盘切到某个槽位时，显示器切到对应的输入源'));
+    for (const slot of SLOTS) box.append(slotRow(settings, slot));
+    const problem = el('p', 'warn', state.listenProblem);
+    problem.id = 'listen-problem';
+    problem.setAttribute('role', 'status');
+    box.append(problem);
+    return box;
+}
+
+function slotRow(settings, slot) {
+    let saved = settings.slotInputs?.[slot] || '';
+    const row = el('label', 'slot-row');
+    const select = document.createElement('select');
+    select.append(new Option('不切换', ''));
+    const names = INPUTS.map((i) => i.name);
+    // A hand-edited file may name an input that is not in the fixed list.
+    if (saved && !names.includes(saved)) names.push(saved);
+    for (const name of names) {
+        select.append(new Option(targetText(inputText(name), savedLabel(settings, name)), name));
+    }
+    select.value = saved;
+    select.onchange = async () => {
+        const want = select.value;
+        // One save at a time, so a slow one cannot overwrite a newer choice.
+        select.disabled = true;
+        try {
+            const view = await SetSlotInput(slot, want);
+            saved = want;
+            showListenState(view);
+        } catch (err) {
+            select.value = saved;
+            toast(`保存设置失败：${err}`);
+        } finally {
+            select.disabled = false;
+            select.focus();
+        }
+    };
+    row.append(el('span', '', `槽位 ${slot}`), select);
+    return row;
+}
+
 async function settingsDialog() {
     // Read the stored value first: state.autoCheck may still hold the default
     // if refresh() failed, and saving that would silently overwrite settings.
     let autoCheck = state.autoCheck;
+    let settings = null;
     try {
-        const settings = await GetSettings();
+        settings = await GetSettings();
         autoCheck = !settings.disableUpdateCheck;
         state.autoCheck = autoCheck;
     } catch (err) {
         console.warn('settings:', err);
     }
+    await loadListenState();
 
     const dlg = el('dialog', 'confirm');
     const title = el('p', 'confirm-title', '设置');
@@ -554,6 +649,8 @@ async function settingsDialog() {
         }
     };
 
+    dlg.append(slotsView(settings));
+
     const actions = el('div', 'confirm-actions');
     const done = el('button', 'primary', '关闭');
     actions.append(done);
@@ -566,11 +663,22 @@ async function settingsDialog() {
     cb.focus();
 }
 
+async function loadListenState() {
+    try {
+        showListenState(await GetListenState());
+    } catch (err) {
+        console.warn('listen state:', err);
+    }
+}
+
 async function init() {
     $('#check-updates').onclick = checkUpdates;
     $('#settings').onclick = settingsDialog;
     // The automatic startup check runs in the backend and reports here.
     EventsOn('update:state', (view) => renderUpdate(view));
+    // Listening starts with the app, before or after this page is ready.
+    EventsOn('listen:state', showListenState);
+    loadListenState();
 
     try {
         const v = await AppVersion();

@@ -20,21 +20,78 @@ type signalSource interface {
 	Start(onSlot func(slot int)) (stop func() error, err error)
 }
 
-// startListening starts handling signal keys. It does nothing when no slot is
-// configured, so the keys stay free for other programs, or when already
-// listening. No monitor is needed yet: the panel may be showing another
-// computer, so it is looked up when a signal arrives.
-func (a *App) startListening() error {
+var (
+	errSignalKeysTaken    = errors.New("signal keys F16-F18 may be in use by another program")
+	errSignalsUnsupported = errors.New("keyboard signals are not supported on this platform")
+)
+
+// ListenView is the listening problem shown in the settings dialog. It is
+// empty while there is none, which includes having no slot configured.
+type ListenView struct {
+	// Reason is a stable code ("taken", "unsupported", "other") the frontend
+	// turns into text.
+	Reason string `json:"reason"`
+	// Error is the raw detail, which matters when Reason is "other".
+	Error string `json:"error"`
+}
+
+func listenView(err error) ListenView {
+	if err == nil {
+		return ListenView{}
+	}
+	v := ListenView{Reason: "other", Error: err.Error()}
+	switch {
+	case errors.Is(err, errSignalKeysTaken):
+		v.Reason = "taken"
+	case errors.Is(err, errSignalsUnsupported):
+		v.Reason = "unsupported"
+	}
+	return v
+}
+
+// GetListenState returns the current listening problem, if any.
+func (a *App) GetListenState() ListenView {
 	a.listenMu.Lock()
 	defer a.listenMu.Unlock()
-	if a.stopSignals != nil {
-		return nil
+	return listenView(a.listenErr)
+}
+
+// SetSlotInput saves the input source a keyboard slot switches to; an empty
+// input means the slot never switches. The change applies to the next signal.
+// An error means it was not saved. A listening problem does not undo the
+// saved choice and is reported in the view instead.
+func (a *App) SetSlotInput(slot int, input string) (ListenView, error) {
+	st, err := a.settingsStore()
+	if err != nil {
+		return ListenView{}, err
 	}
+	if err := st.SetSlotInput(slot, input); err != nil {
+		return ListenView{}, err
+	}
+	return listenView(a.updateListening()), nil
+}
+
+// updateListening brings listening in line with the saved slots: the signal
+// keys are claimed while at least one slot is configured and otherwise stay
+// free for other programs. No monitor is needed yet: the panel may be showing
+// another computer, so it is looked up when a signal arrives.
+func (a *App) updateListening() (err error) {
+	a.listenMu.Lock()
+	defer a.listenMu.Unlock()
+	defer func() {
+		a.listenErr = err
+		if err != nil {
+			a.logError("listen for keyboard signals: %v", err)
+		}
+	}()
 	st, err := a.settingsStore()
 	if err != nil {
 		return err
 	}
 	if len(st.Snapshot().SlotInputs) == 0 {
+		return a.releaseSignals()
+	}
+	if a.stopSignals != nil {
 		return nil
 	}
 	// stopped belongs to this start only, so restarting cannot revive a press
@@ -62,6 +119,20 @@ func (a *App) startListening() error {
 func (a *App) stopListening() error {
 	a.listenMu.Lock()
 	defer a.listenMu.Unlock()
+	return a.releaseSignals()
+}
+
+// announceListening brings listening up to date when the UI did not ask for it
+// and tells the UI the outcome.
+func (a *App) announceListening() {
+	v := listenView(a.updateListening())
+	if a.ctx != nil {
+		wruntime.EventsEmit(a.ctx, "listen:state", v)
+	}
+}
+
+// releaseSignals is stopListening for callers that hold listenMu.
+func (a *App) releaseSignals() error {
 	if a.stopSignals == nil {
 		return nil
 	}

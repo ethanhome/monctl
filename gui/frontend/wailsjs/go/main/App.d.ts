@@ -7,6 +7,8 @@ export function AppVersion():Promise<string>;
 
 export function CheckForUpdates():Promise<main.UpdateView>;
 
+export function GetListenState():Promise<main.ListenView>;
+
 export function GetSettings():Promise<settings.Settings>;
 
 export function GetUpdateState():Promise<main.UpdateView>;
@@ -28,5 +30,7 @@ export function SetContrast(arg1:number,arg2:number):Promise<void>;
 export function SetInput(arg1:number,arg2:string):Promise<void>;
 
 export function SetSkipSwitchConfirm(arg1:boolean):Promise<void>;
+
+export function SetSlotInput(arg1:number,arg2:string):Promise<main.ListenView>;
 
 export function StartUpdate():Promise<main.UpdateView>;

@@ -31,7 +31,7 @@ func (carbonSignals) Start(onSlot func(int)) (func() error, error) {
 	if code := C.monctlClaimSignalKeys(); code != 0 {
 		err := fmt.Errorf("register signal keys F16-F18: OSStatus %d", int(code))
 		if code == eventHotKeyExistsErr {
-			err = errors.New("signal keys F16-F18 may be in use by another program")
+			err = errSignalKeysTaken
 		}
 		return nil, errors.Join(err, releaseSignalKeys())
 	}
