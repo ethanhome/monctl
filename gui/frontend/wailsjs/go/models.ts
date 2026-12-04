@@ -30,6 +30,20 @@ export namespace main {
 	        this.percent = source["percent"];
 	    }
 	}
+	export class ListenView {
+	    reason: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ListenView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reason = source["reason"];
+	        this.error = source["error"];
+	    }
+	}
 	export class MonitorView {
 	    index: number;
 	    id: string;
@@ -126,6 +140,7 @@ export namespace settings {
 	    disableUpdateCheck?: boolean;
 	    lastUpdateCheck?: string;
 	    monitors?: Record<string, Monitor>;
+	    slotInputs?: Record<number, string>;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -137,6 +152,7 @@ export namespace settings {
 	        this.disableUpdateCheck = source["disableUpdateCheck"];
 	        this.lastUpdateCheck = source["lastUpdateCheck"];
 	        this.monitors = this.convertValues(source["monitors"], Monitor, true);
+	        this.slotInputs = source["slotInputs"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

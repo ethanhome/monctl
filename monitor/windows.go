@@ -6,6 +6,7 @@ package monitor
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -62,22 +63,42 @@ func newPlatform() Controller { return &windowsController{} }
 
 type windowsController struct{}
 
-// List enumerates display monitors via EnumDisplayMonitors.
-func (c *windowsController) List() ([]Info, error) {
-	var infos []Info
-	cb := syscall.NewCallback(func(hmon, hdc, lprect, lParam uintptr) uintptr {
+var (
+	enumMu    sync.Mutex
+	enumInfos []Info // filled by enumCallback; guarded by enumMu
+)
+
+// enumCallback is created once: Go never frees callbacks and aborts the
+// process after 2000 of them, and the GUI lists monitors on every write.
+var enumCallback = sync.OnceValue(func() uintptr {
+	return syscall.NewCallback(func(hmon, hdc, lprect, lParam uintptr) uintptr {
 		desc, primary := monitorDescription(hmon)
-		infos = append(infos, Info{
-			Index:       len(infos),
+		enumInfos = append(enumInfos, Info{
+			Index:       len(enumInfos),
 			Description: desc,
 			Primary:     primary,
 			Handle:      hmon,
 		})
 		return 1 // TRUE = continue enumeration
 	})
-	ret, _, callErr := procEnumDisplayMonitors.Call(0, 0, cb, 0)
+})
+
+func enumMonitors() ([]Info, error) {
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumInfos = nil
+	ret, _, callErr := procEnumDisplayMonitors.Call(0, 0, enumCallback(), 0)
 	if ret == 0 {
 		return nil, fmt.Errorf("EnumDisplayMonitors failed: %v", callErr)
+	}
+	return enumInfos, nil
+}
+
+// List enumerates display monitors via EnumDisplayMonitors.
+func (c *windowsController) List() ([]Info, error) {
+	infos, err := enumMonitors()
+	if err != nil {
+		return nil, err
 	}
 	SortInfos(infos)
 	// Prefer the EDID identity (e.g. "SAM Odyssey Odyssey Arc G95NC"), then

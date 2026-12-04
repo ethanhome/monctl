@@ -307,6 +307,51 @@ dialog.confirm::backdrop {
     margin-bottom: 16px;
 }
 
+.slots {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+}
+
+.slots p {
+    margin: 0;
+}
+
+.slots-title {
+    font-weight: 600;
+}
+
+.slots-desc {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.slots .warn {
+    overflow-wrap: anywhere;
+}
+
+.slots .warn:empty {
+    display: none;
+}
+
+.slot-row {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+}
+
+.slot-row select {
+    font: inherit;
+    width: 100%;
+    min-width: 0;
+}
+
 .confirm-actions {
     display: flex;
     justify-content: flex-end;
